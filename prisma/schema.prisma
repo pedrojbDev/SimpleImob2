@@ -1,0 +1,293 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  broker
+  admin
+}
+
+enum TransactionType {
+  sale
+  rent
+}
+
+enum PropertyType {
+  apartment
+  house
+  land
+  commercial
+  other
+}
+
+enum PropertyStatus {
+  available
+  reserved
+  sold
+  rented
+  inactive
+}
+
+enum CommissionType {
+  percentage
+  fixed
+}
+
+enum LeadInterestType {
+  buy
+  rent
+}
+
+enum LeadStatus {
+  new
+  contacted
+  visit_scheduled
+  proposal
+  negotiation
+  won
+  lost
+}
+
+enum LeadTemperature {
+  cold
+  warm
+  hot
+}
+
+enum UrgencyLevel {
+  low
+  medium
+  high
+}
+
+enum ActivityType {
+  call
+  whatsapp
+  email
+  visit
+  note
+  proposal
+}
+
+enum TaskPriority {
+  low
+  medium
+  high
+}
+
+enum TaskStatus {
+  pending
+  done
+  canceled
+}
+
+model User {
+  id           String         @id @default(cuid())
+  name         String
+  email        String         @unique
+  passwordHash String         @map("password_hash")
+  role         Role           @default(broker)
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  properties   Property[]
+  leads        Lead[]
+  tasks        Task[]
+  activities   LeadActivity[]
+  stageChanges LeadStageHistory[]
+  sessions     Session[]
+
+  @@map("users")
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  userId    String    @map("user_id")
+  expiresAt DateTime  @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Property {
+  id               String          @id @default(cuid())
+  ownerUserId      String          @map("owner_user_id")
+  internalCode     String          @map("internal_code")
+  title            String
+  description      String
+  transactionType  TransactionType @map("transaction_type")
+  propertyType     PropertyType    @map("property_type")
+  price            Decimal         @db.Decimal(14, 2)
+  condominiumFee   Decimal?        @map("condominium_fee") @db.Decimal(14, 2)
+  iptu             Decimal?        @db.Decimal(14, 2)
+  bedrooms         Int?
+  bathrooms        Int?
+  parkingSpots     Int?            @map("parking_spots")
+  areaM2           Decimal?        @map("area_m2") @db.Decimal(10, 2)
+  city             String
+  neighborhood     String
+  street           String
+  streetNumber     String?         @map("street_number")
+  state            String
+  complement       String?
+  zipCode          String?         @map("zip_code")
+  status           PropertyStatus  @default(available)
+  commissionType   CommissionType? @map("commission_type")
+  commissionValue  Decimal?        @map("commission_value") @db.Decimal(10, 2)
+  closedAt         DateTime?       @map("closed_at")
+  featuredImageUrl String?         @map("featured_image_url")
+  ownerName        String?         @map("owner_name")
+  ownerPhone       String?         @map("owner_phone")
+  ownerEmail       String?         @map("owner_email")
+  notes            String?
+  archivedAt       DateTime?       @map("archived_at")
+  createdAt        DateTime        @default(now()) @map("created_at")
+  updatedAt        DateTime        @updatedAt @map("updated_at")
+
+  owner   User                @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  images  PropertyImage[]
+  tasks   Task[]
+  matches LeadPropertyMatch[]
+
+  @@unique([ownerUserId, internalCode])
+  @@index([ownerUserId, status, archivedAt])
+  @@index([ownerUserId, city])
+  @@index([ownerUserId, neighborhood])
+  @@index([ownerUserId, price])
+  @@map("properties")
+}
+
+model PropertyImage {
+  id           String   @id @default(cuid())
+  propertyId   String   @map("property_id")
+  imageUrl     String   @map("image_url")
+  displayOrder Int      @default(0) @map("display_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([propertyId, displayOrder])
+  @@map("property_images")
+}
+
+model Lead {
+  id                     String          @id @default(cuid())
+  ownerUserId            String          @map("owner_user_id")
+  fullName               String          @map("full_name")
+  phone                  String
+  normalizedPhone        String          @map("normalized_phone")
+  email                  String?
+  leadSource             String?         @map("lead_source")
+  interestType           LeadInterestType @map("interest_type")
+  desiredPropertyType    PropertyType?   @map("desired_property_type")
+  minPrice               Decimal?        @map("min_price") @db.Decimal(14, 2)
+  maxPrice               Decimal?        @map("max_price") @db.Decimal(14, 2)
+  preferredCity          String?         @map("preferred_city")
+  preferredNeighborhood  String?         @map("preferred_neighborhood")
+  bedroomsNeeded         Int?            @map("bedrooms_needed")
+  status                 LeadStatus      @default(new)
+  temperature            LeadTemperature @default(warm)
+  lastContactAt          DateTime?       @map("last_contact_at")
+  nextFollowUpAt         DateTime?       @map("next_follow_up_at")
+  notes                  String?
+  budgetNotes            String?         @map("budget_notes")
+  financingNeeded        Boolean?        @map("financing_needed")
+  urgencyLevel           UrgencyLevel    @default(medium) @map("urgency_level")
+  archivedAt             DateTime?       @map("archived_at")
+  createdAt              DateTime        @default(now()) @map("created_at")
+  updatedAt              DateTime        @updatedAt @map("updated_at")
+
+  owner        User                @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  activities   LeadActivity[]
+  tasks        Task[]
+  stageHistory LeadStageHistory[]
+  matches      LeadPropertyMatch[]
+
+  @@index([ownerUserId, status, archivedAt])
+  @@index([ownerUserId, normalizedPhone, archivedAt])
+  @@index([ownerUserId, nextFollowUpAt])
+  @@map("leads")
+}
+
+model LeadActivity {
+  id           String       @id @default(cuid())
+  leadId       String       @map("lead_id")
+  userId       String       @map("user_id")
+  activityType ActivityType @map("activity_type")
+  description  String
+  activityAt   DateTime     @map("activity_at")
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, activityAt])
+  @@map("lead_activities")
+}
+
+model LeadStageHistory {
+  id              String      @id @default(cuid())
+  leadId          String      @map("lead_id")
+  fromStatus      LeadStatus? @map("from_status")
+  toStatus        LeadStatus  @map("to_status")
+  changedByUserId String      @map("changed_by_user_id")
+  changedAt       DateTime    @default(now()) @map("changed_at")
+
+  lead Lead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [changedByUserId], references: [id], onDelete: Cascade)
+
+  @@index([leadId, changedAt])
+  @@index([changedByUserId])
+  @@map("lead_stage_history")
+}
+
+model Task {
+  id          String       @id @default(cuid())
+  ownerUserId String       @map("owner_user_id")
+  leadId      String?      @map("lead_id")
+  propertyId  String?      @map("property_id")
+  title       String
+  description String?
+  dueAt       DateTime     @map("due_at")
+  priority    TaskPriority @default(medium)
+  status      TaskStatus   @default(pending)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  owner    User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  lead     Lead?     @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  property Property? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+
+  @@index([ownerUserId, status, dueAt])
+  @@index([leadId])
+  @@index([propertyId])
+  @@map("tasks")
+}
+
+model LeadPropertyMatch {
+  id          String   @id @default(cuid())
+  leadId      String   @map("lead_id")
+  propertyId  String   @map("property_id")
+  matchScore  Int      @map("match_score")
+  matchReason String   @map("match_reason")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  lead     Lead     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  property Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([leadId, propertyId])
+  @@index([leadId, matchScore])
+  @@index([propertyId])
+  @@map("lead_property_matches")
+}
